@@ -29,18 +29,18 @@ export default function OrderDetail() {
       if (silent !== true) setLoading(true);
       setError(null);
       
-      const [ordersRes, docsRes, chatRes] = await Promise.all([
-        api.orders.list(),
+      const [orderRes, docsRes, chatRes] = await Promise.all([
+        api.orders.get(orderId),
         api.compliance.getDocuments(orderId).catch(() => []),
         api.chat.getMessages(orderId).catch(() => ({ messages: [] }))
       ]);
 
-      const foundOrder = (ordersRes.orders || []).find(o => o.id === orderId || o._id === orderId);
-      if (!foundOrder) {
+      const foundOrder = orderRes?.order || orderRes;
+      if (!foundOrder || (!foundOrder.id && !foundOrder._id)) {
         throw new Error('Order not found');
       }
 
-      setViewerRole(ordersRes.role || null);
+      setViewerRole(orderRes?.role || orderRes?.viewerRole || null);
       setOrder(foundOrder);
       setDocuments(Array.isArray(docsRes) ? docsRes : (docsRes.documents || []));
       setMessages(chatRes.messages || []);
@@ -183,7 +183,7 @@ export default function OrderDetail() {
               Download Waybill (PDF)
             </button>
           )}
-          {viewerRole === 'BUYER' && order.overdueFlag && ['FUNDED', 'IN_TRANSIT', 'ARRIVED'].includes(order.status) && (
+          {viewerRole === 'BUYER' && order.overdueFlag && ['FUNDED', 'IN_TRANSIT'].includes(order.status) && (
             <button
               onClick={handleOverdueCancel}
               className="mt-3 px-4 py-2 bg-white hover:bg-slate-50 text-cas-slate border border-slate-300 text-sm font-bold rounded-lg transition-colors"

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { api } from './api';
 import Header from './components/Header';
 import Landing from './components/Landing';
@@ -16,6 +16,31 @@ import LegalModals from './components/LegalModals';
 import CookieBanner from './components/CookieBanner';
 import Footer from './components/Footer';
 import Rfqs from './components/Rfqs';
+
+function ProtectedRoute({ user, authLoading, allowedRoles, children }) {
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-[50vh]">
+        <div className="w-8 h-8 border-4 border-cas-gold border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+  if (!user || !user.role) {
+    return <Navigate to="/login" replace />;
+  }
+  if (allowedRoles && allowedRoles.length > 0) {
+    const userRole = String(user.role).toUpperCase();
+    const normalizedAllowed = allowedRoles.map((r) => r.toUpperCase());
+    const isAllowed =
+      normalizedAllowed.includes(userRole) ||
+      (normalizedAllowed.includes('SUPPLIER') && userRole === 'VENDOR') ||
+      (normalizedAllowed.includes('VENDOR') && userRole === 'SUPPLIER');
+    if (!isAllowed) {
+      return <Navigate to="/" replace />;
+    }
+  }
+  return children;
+}
 
 function HomePage({ user, handleOpenRegistration }) {
   const [checkoutSupplier, setCheckoutSupplier] = useState(null);
@@ -50,6 +75,7 @@ function HomePage({ user, handleOpenRegistration }) {
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [activeLegalModal, setActiveLegalModal] = useState(null);
   const [registerInitialRole, setRegisterInitialRole] = useState('buyer');
   const loginInitialRole = 'buyer';
@@ -59,8 +85,19 @@ export default function App() {
   // Restore the logged-in state after a refresh (the session lives in an HttpOnly cookie)
   useEffect(() => {
     api.auth.me()
-      .then((session) => { if (session.role) setUser({ role: session.role }); })
-      .catch(() => {});
+      .then((session) => {
+        if (session && session.role) {
+          setUser({ role: session.role, userId: session.userId });
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        setUser(null);
+      })
+      .finally(() => {
+        setAuthLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -72,10 +109,9 @@ export default function App() {
     navigate('/register');
   };
 
-
-
   const handleRegistrationSuccess = (role) => {
     setUser({ role });
+    setAuthLoading(false);
     const normalizedRole = (role || '').toUpperCase();
     if (normalizedRole === 'SUPPLIER') {
       navigate('/marketer');
@@ -88,6 +124,7 @@ export default function App() {
 
   const handleLoginSuccess = (role) => {
     setUser({ role });
+    setAuthLoading(false);
     const normalizedRole = (role || '').toUpperCase();
     if (normalizedRole === 'ADMIN') {
       navigate('/admin');
@@ -107,6 +144,7 @@ export default function App() {
       console.error('Logout failed:', e);
     }
     setUser(null);
+    setAuthLoading(false);
     navigate('/');
   };
 
@@ -121,13 +159,48 @@ export default function App() {
           <Route path="/" element={<HomePage user={user} handleOpenRegistration={handleOpenRegistration} />} />
           <Route path="/register" element={<LoginPage initialRole={registerInitialRole} initialMode="register" onBackToHome={() => navigate('/')} onLoginSuccess={handleLoginSuccess} onRegistrationSuccess={handleRegistrationSuccess} />} />
           <Route path="/login" element={<LoginPage initialRole={loginInitialRole} initialMode="signin" onBackToHome={() => navigate('/')} onLoginSuccess={handleLoginSuccess} onRegistrationSuccess={handleRegistrationSuccess} />} />
-          <Route path="/marketer" element={<SupplierPortal />} />
-          <Route path="/driver" element={<DriverCockpit onNavigateToRegister={() => handleOpenRegistration('driver')} />} />
+          <Route
+            path="/marketer"
+            element={
+              <ProtectedRoute user={user} authLoading={authLoading} allowedRoles={['SUPPLIER', 'VENDOR', 'ADMIN']}>
+                <SupplierPortal />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/driver"
+            element={
+              <ProtectedRoute user={user} authLoading={authLoading} allowedRoles={['DRIVER', 'ADMIN']}>
+                <DriverCockpit onNavigateToRegister={() => handleOpenRegistration('driver')} />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/rfqs" element={<Rfqs user={user} />} />
           <Route path="/rfqs/:id" element={<Rfqs user={user} />} />
-          <Route path="/orders/:id" element={<OrderDetail />} />
-          <Route path="/profile" element={<ProfileSettings user={user} />} />
-          <Route path="/admin" element={<AdminDashboard user={user} />} />
+          <Route
+            path="/orders/:id"
+            element={
+              <ProtectedRoute user={user} authLoading={authLoading}>
+                <OrderDetail />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute user={user} authLoading={authLoading}>
+                <ProfileSettings user={user} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute user={user} authLoading={authLoading} allowedRoles={['ADMIN']}>
+                <AdminDashboard user={user} />
+              </ProtectedRoute>
+            }
+          />
         </Routes>
       </main>
 
